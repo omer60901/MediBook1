@@ -119,3 +119,4 @@ MediBook/
 | SQLite | דאטהבייס |
 | BCrypt.Net | הצפנת סיסמאות |
 | C# 12 / .NET 8 | שפת תכנות |
+"# MediBook2" 
