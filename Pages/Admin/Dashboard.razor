@@ -1,0 +1,381 @@
+@page "/admin"
+@inject AuthService Auth
+@inject AppointmentService ApptService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>ניהול – MediBook</PageTitle>
+
+@if (!Auth.IsAdmin)
+{
+    Nav.NavigateTo("/");
+    return;
+}
+
+<div class="page-wrapper">
+    <div class="page-header">
+        <h2>⚙️ לוח ניהול</h2>
+        <p>סקירה כללית של המערכת</p>
+    </div>
+
+    <!-- STATS CARDS -->
+    <div class="admin-stats">
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">תורים היום</div>
+            <div class="admin-stat-num">@_statToday</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">סך כל התורים</div>
+            <div class="admin-stat-num">@_statTotal</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">ממתינים</div>
+            <div class="admin-stat-num">@_statPending</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">ביטולים</div>
+            <div class="admin-stat-num">@_statCancelled</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">רופאים</div>
+            <div class="admin-stat-num">@_doctors.Count</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">משתמשים</div>
+            <div class="admin-stat-num">@_users.Count</div>
+        </div>
+    </div>
+
+    <!-- TABS -->
+    <div class="admin-tabs">
+        <button class="admin-tab @(_adminTab == "appointments" ? "active" : "")" @onclick='() => _adminTab = "appointments"'>
+            📅 תורים
+        </button>
+        <button class="admin-tab @(_adminTab == "doctors" ? "active" : "")" @onclick='() => _adminTab = "doctors"'>
+            🩺 רופאים
+        </button>
+        <button class="admin-tab @(_adminTab == "charts" ? "active" : "")" @onclick='() => _adminTab = "charts"'>
+            📊 גרפים
+        </button>
+        <button class="admin-tab @(_adminTab == "users" ? "active" : "")" @onclick='() => _adminTab = "users"'>
+            👥 משתמשים
+        </button>
+    </div>
+
+    <!-- ══ APPOINTMENTS TAB ══ -->
+    @if (_adminTab == "appointments")
+    {
+        <div class="table-card">
+            <div class="table-toolbar">
+                <h3>כל התורים</h3>
+                <input class="search-input" placeholder="🔍 חיפוש לפי שם..."
+                       @bind="_apptSearch" @bind:event="oninput" />
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>מטופל</th>
+                        <th>רופא</th>
+                        <th>תאריך ושעה</th>
+                        <th>סטטוס</th>
+                        <th>פעולות</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var appt in FilteredAppointments)
+                    {
+                        <tr>
+                            <td>@appt.Id</td>
+                            <td>@appt.User?.FullName</td>
+                            <td>@appt.Doctor?.Name</td>
+                            <td>@appt.Date.ToString("dd/MM/yyyy") שעה @appt.Time</td>
+                            <td>
+                                <span class="status-badge status-@appt.Status.ToString().ToLower()">
+                                    @if (appt.Status == AppointmentStatus.Confirmed) { <span>✓ מאושר</span> }
+                                    else if (appt.Status == AppointmentStatus.Cancelled) { <span>✗ בוטל</span> }
+                                    else { <span>⏳ ממתין</span> }
+                                </span>
+                            </td>
+                            <td>
+                                <div class="table-actions">
+                                    @if (appt.Status == AppointmentStatus.Pending)
+                                    {
+                                        <button class="btn btn-success btn-xs" @onclick="() => ConfirmAppt(appt.Id)">אשר</button>
+                                    }
+                                    @if (appt.Status != AppointmentStatus.Cancelled)
+                                    {
+                                        <button class="btn btn-danger btn-xs" @onclick="() => CancelAppt(appt.Id)">בטל</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <!-- ══ DOCTORS TAB ══ -->
+    @if (_adminTab == "doctors")
+    {
+        <div class="table-card">
+            <div class="table-toolbar">
+                <h3>רופאים פעילים</h3>
+                <button class="btn btn-primary btn-sm" @onclick="() => _showAddDoctor = !_showAddDoctor">
+                    + הוסף רופא
+                </button>
+            </div>
+
+            @if (_showAddDoctor)
+            {
+                <div class="add-form">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label">שם הרופא</label>
+                            <input class="form-input" @bind="_newDocName" placeholder='ד"ר שם משפחה' />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">התמחות</label>
+                            <input class="form-input" @bind="_newDocSpec" placeholder="קרדיולוגיה" />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">מחלקה</label>
+                            <input class="form-input" @bind="_newDocDept" placeholder="לב" />
+                        </div>
+                    </div>
+                    <div class="form-row" style="margin-top:1rem;">
+                        <div class="form-group">
+                            <label class="form-label">אימייל התחברות לרופא</label>
+                            <input class="form-input" @bind="_newDocEmail" placeholder="doctor@medibook.com" />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">סיסמה לרופא</label>
+                            <input class="form-input" type="password" @bind="_newDocPass" placeholder="לפחות 6 תווים" />
+                        </div>
+                    </div>
+                    <button class="btn btn-success" @onclick="AddDoctor">✓ הוסף רופא + צור חשבון</button>
+                    @if (!string.IsNullOrEmpty(_addDoctorMsg))
+                    {
+                        <div class="alert @(_addDoctorMsg.StartsWith("✓") ? "alert-success" : "alert-error")" style="margin-top:0.75rem;">@_addDoctorMsg</div>
+                    }
+                </div>
+            }
+
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>שם</th>
+                        <th>התמחות</th>
+                        <th>מחלקה</th>
+                        <th>דירוג</th>
+                        <th>פעולות</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var doc in _doctors)
+                    {
+                        <tr>
+                            <td>@doc.Id</td>
+                            <td>@doc.ImageEmoji @doc.Name</td>
+                            <td>@doc.Specialty</td>
+                            <td>@doc.Department</td>
+                            <td>@doc.Rating ★</td>
+                            <td>
+                                <button class="btn btn-danger btn-xs" @onclick="() => RemoveDoctor(doc.Id)">הסר</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <!-- ══ CHARTS TAB ══ -->
+    @if (_adminTab == "charts")
+    {
+        <div class="card">
+            <div class="card-title">תורים לפי חודש</div>
+            <canvas id="chartMonthly" style="max-height:300px;"></canvas>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;margin-top:1.5rem;">
+            <div class="card">
+                <div class="card-title">תורים לפי מחלקה</div>
+                <canvas id="chartDept" style="max-height:260px;"></canvas>
+            </div>
+            <div class="card">
+                <div class="card-title">סטטוסים</div>
+                <canvas id="chartStatus" style="max-height:260px;"></canvas>
+            </div>
+        </div>
+    }
+
+    <!-- ══ USERS TAB ══ -->
+    @if (_adminTab == "users")
+    {
+        <div class="table-card">
+            <div class="table-toolbar">
+                <h3>משתמשים רשומים</h3>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>שם</th>
+                        <th>אימייל</th>
+                        <th>טלפון</th>
+                        <th>קופ"ח</th>
+                        <th>תפקיד</th>
+                        <th>תורים</th>
+                        <th>תאריך הצטרפות</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in _users)
+                    {
+                        <tr>
+                            <td>@user.Id</td>
+                            <td>@user.FullName</td>
+                            <td>@user.Email</td>
+                            <td>@user.Phone</td>
+                            <td>@user.HMO</td>
+                            <td>
+                                <span class="role-badge role-@user.Role.ToLower()">@user.Role</span>
+                            </td>
+                            <td>@user.Appointments.Count</td>
+                            <td>@user.CreatedAt.ToString("dd/MM/yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private string _adminTab = "appointments";
+    private List<Appointment> _appointments = new();
+    private List<Doctor> _doctors = new();
+    private List<User> _users = new();
+    private string _apptSearch = "";
+
+    // Stats
+    private int _statTotal, _statToday, _statPending, _statCancelled;
+
+    // Add doctor form
+    private bool _showAddDoctor = false;
+    private string _newDocName = "", _newDocSpec = "", _newDocDept = "", _newDocEmail = "", _newDocPass = "";
+    private string _addDoctorMsg = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAll();
+    }
+
+    private async Task LoadAll()
+    {
+        _appointments = await ApptService.GetAllAppointmentsAsync();
+        _doctors = await ApptService.GetDoctorsAsync();
+        _users = await ApptService.GetAllUsersAsync();
+        var stats = await ApptService.GetStatsAsync();
+        (_statTotal, _statToday, _statPending, _statCancelled) = stats;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_adminTab == "charts")
+            await RenderCharts();
+    }
+
+    private async Task RenderCharts()
+    {
+        try
+        {
+            // Monthly chart data
+            var monthly = _appointments
+                .Where(a => a.Status != AppointmentStatus.Cancelled)
+                .GroupBy(a => a.Date.ToString("MM/yyyy"))
+                .OrderBy(g => g.Key)
+                .Select(g => new { label = g.Key, count = g.Count() })
+                .ToList();
+
+            // Department chart
+            var byDept = _appointments
+                .Where(a => a.Status != AppointmentStatus.Cancelled)
+                .GroupBy(a => a.Doctor?.Department ?? "לא ידוע")
+                .Select(g => new { label = g.Key, count = g.Count() })
+                .ToList();
+
+            // Status chart
+            var statuses = new[]
+            {
+                new { label = "מאושר", count = _appointments.Count(a => a.Status == AppointmentStatus.Confirmed) },
+                new { label = "ממתין", count = _appointments.Count(a => a.Status == AppointmentStatus.Pending) },
+                new { label = "בוטל", count = _appointments.Count(a => a.Status == AppointmentStatus.Cancelled) }
+            };
+
+            await JS.InvokeVoidAsync("renderMediCharts",
+                monthly.Select(m => m.label).ToArray(),
+                monthly.Select(m => m.count).ToArray(),
+                byDept.Select(d => d.label).ToArray(),
+                byDept.Select(d => d.count).ToArray(),
+                statuses.Select(s => s.label).ToArray(),
+                statuses.Select(s => s.count).ToArray()
+            );
+        }
+        catch { /* Chart.js not loaded yet */ }
+    }
+
+    private IEnumerable<Appointment> FilteredAppointments =>
+        string.IsNullOrWhiteSpace(_apptSearch)
+            ? _appointments
+            : _appointments.Where(a =>
+                (a.User?.FullName.Contains(_apptSearch, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (a.Doctor?.Name.Contains(_apptSearch, StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private async Task ConfirmAppt(int id)
+    {
+        await ApptService.ConfirmAsync(id);
+        await LoadAll();
+    }
+
+    private async Task CancelAppt(int id)
+    {
+        await ApptService.CancelAsync(id, Auth.CurrentUser!.Id, isAdmin: true);
+        await LoadAll();
+    }
+
+    private async Task AddDoctor()
+    {
+        if (string.IsNullOrWhiteSpace(_newDocName)) return;
+        _addDoctorMsg = "";
+
+        // 1. צור את הרופא בDB
+        var doctor = new Doctor
+        {
+            Name = _newDocName,
+            Specialty = _newDocSpec,
+            Department = _newDocDept,
+            ImageEmoji = "👨"
+        };
+        await ApptService.AddDoctorAsync(doctor);
+
+        // 2. אם הוזן אימייל – צור חשבון משתמש לרופא
+        if (!string.IsNullOrWhiteSpace(_newDocEmail) && !string.IsNullOrWhiteSpace(_newDocPass))
+        {
+            var (ok, msg) = await Auth.RegisterDoctorAsync(_newDocName, _newDocEmail, _newDocPass, doctor.Id);
+            _addDoctorMsg = ok ? "✓ רופא נוצר עם חשבון התחברות" : "⚠️ " + msg;
+        }
+
+        _newDocName = _newDocSpec = _newDocDept = _newDocEmail = _newDocPass = "";
+        _showAddDoctor = false;
+        await LoadAll();
+    }
+
+    private async Task RemoveDoctor(int id)
+    {
+        await ApptService.DeleteDoctorAsync(id);
+        await LoadAll();
+    }
+}

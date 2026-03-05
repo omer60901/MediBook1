@@ -1,0 +1,259 @@
+@page "/my-appointments"
+@inject AuthService Auth
+@inject AppointmentService ApptService
+@inject IJSRuntime JS
+@inject ReviewService ReviewService
+@inject NavigationManager Nav
+
+<PageTitle>התורים שלי – MediBook</PageTitle>
+
+@if (!Auth.IsLoggedIn)
+{
+    Nav.NavigateTo("/login");
+    return;
+}
+
+<div class="page-wrapper">
+    <div class="page-header">
+        <h2>📋 התורים שלי</h2>
+        <p>כל התורים שלך במקום אחד</p>
+    </div>
+
+    <!-- FILTER TABS -->
+    <div class="filter-tabs">
+        <button class="filter-tab @(_filter == "all" ? "active" : "")" @onclick='() => SetFilter("all")'>
+            הכל (@_appointments.Count)
+        </button>
+        <button class="filter-tab @(_filter == "upcoming" ? "active" : "")" @onclick='() => SetFilter("upcoming")'>
+            עתידיים (@_appointments.Count(a => a.Date >= DateTime.Today && a.Status == AppointmentStatus.Confirmed))
+        </button>
+        <button class="filter-tab @(_filter == "cancelled" ? "active" : "")" @onclick='() => SetFilter("cancelled")'>
+            בוטלו (@_appointments.Count(a => a.Status == AppointmentStatus.Cancelled))
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_msg))
+    {
+        <div class="alert @(_isError ? "alert-error" : "alert-success")">@_msg</div>
+    }
+
+    @if (_loading)
+    {
+        <div class="loading-state">טוען תורים...</div>
+    }
+    else if (_filtered.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-icon">📅</div>
+            <h3>אין תורים להצגה</h3>
+            <p>לא נמצאו תורים בקטגוריה זו</p>
+            <a href="/book" class="btn btn-primary mt-4">קבע תור עכשיו</a>
+        </div>
+    }
+    else
+    {
+        <div class="appt-list">
+            @foreach (var appt in _filtered)
+            {
+                bool isFuture = appt.Date >= DateTime.Today && appt.Status == AppointmentStatus.Confirmed;
+
+                <div class="appt-card">
+                    <div class="appt-date-box">
+                        <div class="appt-day">@appt.Date.Day</div>
+                        <div class="appt-month">@appt.Date.ToString("MMM", new System.Globalization.CultureInfo("he"))</div>
+                    </div>
+
+                    <div class="appt-info">
+                        <div class="appt-doctor">@appt.Doctor?.Name</div>
+                        <div class="appt-meta">
+                            @appt.Doctor?.Specialty &nbsp;|&nbsp; שעה @appt.Time
+                            @if (!string.IsNullOrEmpty(appt.Reason))
+                            {
+                                <span> | @appt.Reason</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="appt-status-col">
+                        <span class="status-badge status-@appt.Status.ToString().ToLower()">
+                            @switch (appt.Status)
+                            {
+                                case AppointmentStatus.Confirmed: <span>✓ מאושר</span> break;
+                                case AppointmentStatus.Cancelled: <span>✗ בוטל</span> break;
+                                case AppointmentStatus.Pending:   <span>⏳ ממתין</span> break;
+                            }
+                        </span>
+
+                        @if (isFuture)
+                        {
+                            <button class="btn btn-danger btn-sm mt-2"
+                                    @onclick="() => AskCancel(appt.Id)">
+                                ביטול תור
+                            </button>
+                            <button class="btn btn-ghost btn-sm mt-2"
+                                    @onclick="() => PrintAppt(appt)">
+                                🖨️ הדפס
+                            </button>
+                        }
+                        @if (appt.Date < DateTime.Today && appt.Status == AppointmentStatus.Confirmed && !_reviewed.Contains(appt.Id))
+                        {
+                            <button class="btn btn-sm mt-2" style="background:#fef9c3;color:#92400e;border:1px solid #fde68a;"
+                                    @onclick="() => OpenReview(appt)">
+                                ⭐ דרג ביקור
+                            </button>
+                        }
+                        @if (_reviewed.Contains(appt.Id))
+                        {
+                            <span style="font-size:0.75rem;color:#10b981;">✓ דורג</span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<!-- REVIEW MODAL -->
+@if (_reviewAppt != null)
+{
+    <div class="modal-overlay" @onclick="() => _reviewAppt = null">
+        <div class="modal" @onclick:stopPropagation>
+            <h3>⭐ דירוג ביקור</h3>
+            <p>איך היה הביקור אצל @_reviewAppt.Doctor?.Name?</p>
+            <div style="display:flex;gap:0.5rem;justify-content:center;margin-bottom:1.25rem;">
+                @for (int i = 1; i <= 5; i++)
+                {
+                    int star = i;
+                    <button @onclick="() => _reviewStars = star"
+                            style="font-size:1.75rem;background:none;border:none;cursor:pointer;opacity:@(star <= _reviewStars ? 1 : 0.3);">
+                        ⭐
+                    </button>
+                }
+            </div>
+            <div class="form-group">
+                <label class="form-label">הערה (אופציונלי)</label>
+                <textarea class="form-input" rows="3" @bind="_reviewComment" placeholder="שתף את החוויה שלך..."></textarea>
+            </div>
+            @if (!string.IsNullOrEmpty(_reviewMsg))
+            {
+                <div class="alert alert-success">@_reviewMsg</div>
+            }
+            <div class="modal-actions">
+                <button class="btn btn-ghost" @onclick="() => _reviewAppt = null">ביטול</button>
+                <button class="btn btn-primary" @onclick="SubmitReview">שלח דירוג ⭐</button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- CANCEL CONFIRMATION MODAL -->
+@if (_cancelTargetId > 0)
+{
+    <div class="modal-overlay" @onclick="CloseModal">
+        <div class="modal" @onclick:stopPropagation>
+            <h3>ביטול תור</h3>
+            <p>האם אתה בטוח שברצונך לבטל את התור? פעולה זו אינה ניתנת לביטול.</p>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" @onclick="CloseModal">ביטול</button>
+                <button class="btn btn-danger" @onclick="ConfirmCancel">כן, בטל תור</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Appointment> _appointments = new();
+    private List<Appointment> _filtered = new();
+    private string _filter = "all";
+    private bool _loading = true;
+    private string _msg = "";
+    private bool _isError = false;
+    private int _cancelTargetId = 0;
+    private Appointment? _reviewAppt = null;
+    private int _reviewStars = 5;
+    private string _reviewComment = "";
+    private string _reviewMsg = "";
+    private HashSet<int> _reviewed = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAppointments();
+    }
+
+    private async Task LoadAppointments()
+    {
+        _loading = true;
+        _appointments = await ApptService.GetUserAppointmentsAsync(Auth.CurrentUser!.Id);
+        // בדוק אילו תורים כבר דורגו
+        foreach (var appt in _appointments)
+        {
+            if (await ReviewService.HasReviewedAsync(appt.Id))
+                _reviewed.Add(appt.Id);
+        }
+        SetFilter(_filter);
+        _loading = false;
+    }
+
+    private void SetFilter(string f)
+    {
+        _filter = f;
+        _filtered = f switch
+        {
+            "upcoming"  => _appointments.Where(a => a.Date >= DateTime.Today && a.Status == AppointmentStatus.Confirmed).ToList(),
+            "cancelled" => _appointments.Where(a => a.Status == AppointmentStatus.Cancelled).ToList(),
+            _           => _appointments
+        };
+    }
+
+    private async Task PrintAppt(Appointment appt)
+    {
+        await JS.InvokeVoidAsync("printAppointment",
+            appt.Doctor?.Name,
+            appt.Doctor?.Specialty,
+            appt.Date.ToString("dd/MM/yyyy"),
+            appt.Time,
+            Auth.CurrentUser?.FullName,
+            appt.PatientIdNumber
+        );
+    }
+
+    private void AskCancel(int id)
+    {
+        _cancelTargetId = id;
+        _msg = "";
+    }
+
+    private void CloseModal() => _cancelTargetId = 0;
+
+    private void OpenReview(Appointment appt)
+    {
+        _reviewAppt = appt;
+        _reviewStars = 5;
+        _reviewComment = "";
+        _reviewMsg = "";
+    }
+
+    private async Task SubmitReview()
+    {
+        if (_reviewAppt == null) return;
+        var (ok, msg) = await ReviewService.AddReviewAsync(
+            Auth.CurrentUser!.Id, _reviewAppt.DoctorId, _reviewAppt.Id, _reviewStars, _reviewComment);
+        if (ok)
+        {
+            _reviewed.Add(_reviewAppt.Id);
+            _reviewMsg = msg;
+            await Task.Delay(1500);
+            _reviewAppt = null;
+        }
+        else { _reviewMsg = msg; }
+    }
+
+    private async Task ConfirmCancel()
+    {
+        var (success, msg) = await ApptService.CancelAsync(_cancelTargetId, Auth.CurrentUser!.Id);
+        _msg = msg;
+        _isError = !success;
+        _cancelTargetId = 0;
+        if (success) await LoadAppointments();
+    }
+}

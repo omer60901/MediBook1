@@ -1,0 +1,131 @@
+@inherits LayoutComponentBase
+@inject AuthService Auth
+@inject NotificationService NotifService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@implements IDisposable
+
+<div dir="rtl" lang="he">
+    <nav class="navbar glass">
+        <a class="navbar-brand" href="/">
+            <div class="brand-icon">🏥</div>
+            <span class="brand-text">Medi<span class="brand-accent">Book</span></span>
+        </a>
+        <div class="navbar-links">
+            <a href="/" class="nav-link">דף הבית</a>
+            <a href="/book" class="nav-link">קבע תור</a>
+            @if (Auth.IsLoggedIn)
+            {
+                <a href="/my-appointments" class="nav-link">התורים שלי</a>
+            }
+            @if (Auth.IsDoctor)
+            {
+                <a href="/doctor" class="nav-link" style="color:#10b981;">🩺 הלוח שלי</a>
+            }
+            @if (Auth.IsAdmin)
+            {
+                <a href="/admin" class="nav-link nav-admin">⚙️ ניהול</a>
+            }
+        </div>
+        <div class="navbar-auth">
+            @if (Auth.IsLoggedIn)
+            {
+                <div class="notif-wrapper" @onclick="ToggleNotif">
+                    <div class="notif-bell">🔔</div>
+                    @if (_unreadCount > 0)
+                    {
+                        <div class="notif-badge">@_unreadCount</div>
+                    }
+                    @if (_showNotif)
+                    {
+                        <div class="notif-dropdown" @onclick:stopPropagation>
+                            <div class="notif-header">
+                                <span>התראות</span>
+                                <button class="notif-clear" @onclick="MarkAllRead">סמן הכל כנקרא</button>
+                            </div>
+                            @if (_notifications.Count == 0)
+                            {
+                                <div class="notif-empty">אין התראות חדשות</div>
+                            }
+                            else
+                            {
+                                @foreach (var n in _notifications)
+                                {
+                                    <div class="notif-item notif-@n.Type @(n.IsRead ? "read" : "")">
+                                        <div class="notif-msg">@n.Message</div>
+                                        <div class="notif-time">@n.CreatedAt.ToString("HH:mm dd/MM")</div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+                <button class="btn btn-ghost btn-sm" @onclick="ToggleDark" title="מצב כהה">
+                    @(_isDark ? "☀️" : "🌙")
+                </button>
+                <a href="/profile" class="user-badge" style="text-decoration:none; cursor:pointer;">
+                    👤 @Auth.CurrentUser!.FullName
+                </a>
+                <button class="btn btn-ghost btn-sm" @onclick="Logout">התנתק</button>
+            }
+            else
+            {
+                <button class="btn btn-ghost btn-sm" @onclick="ToggleDark" title="מצב כהה">
+                    @(_isDark ? "☀️" : "🌙")
+                </button>
+                <a href="/login" class="btn btn-ghost btn-sm">התחברות</a>
+                <a href="/book" class="btn btn-primary btn-sm">קבע תור</a>
+            }
+        </div>
+    </nav>
+    <main class="main-content">@Body</main>
+</div>
+
+@code {
+    private bool _showNotif = false;
+    private bool _isDark = false;
+    private int _unreadCount = 0;
+    private List<NotificationItem> _notifications = new();
+
+    protected override void OnInitialized()
+    {
+        Auth.OnAuthStateChanged += OnAuthChanged;
+        NotifService.OnNotificationAdded += OnNewNotif;
+        RefreshNotifications();
+    }
+
+    private void OnAuthChanged() { RefreshNotifications(); StateHasChanged(); }
+
+    private void OnNewNotif() { RefreshNotifications(); InvokeAsync(StateHasChanged); }
+
+    private void RefreshNotifications()
+    {
+        if (Auth.IsLoggedIn)
+        {
+            _notifications = NotifService.GetAll(Auth.CurrentUser!.Id);
+            _unreadCount = NotifService.UnreadCount(Auth.CurrentUser!.Id);
+        }
+        else { _notifications = new(); _unreadCount = 0; }
+    }
+
+    private void ToggleNotif() => _showNotif = !_showNotif;
+
+    private async Task ToggleDark()
+    {
+        _isDark = !_isDark;
+        await JS.InvokeVoidAsync("setDarkMode", _isDark);
+    }
+
+    private void MarkAllRead()
+    {
+        if (Auth.IsLoggedIn) { NotifService.MarkRead(Auth.CurrentUser!.Id); RefreshNotifications(); _showNotif = false; }
+    }
+
+    private void Logout() { _showNotif = false; Auth.Logout(); Nav.NavigateTo("/"); }
+
+    public void Dispose()
+    {
+        Auth.OnAuthStateChanged -= OnAuthChanged;
+        NotifService.OnNotificationAdded -= OnNewNotif;
+    }
+}

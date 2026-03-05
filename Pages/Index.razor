@@ -1,0 +1,158 @@
+@page "/"
+@inject AuthService Auth
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>MediBook – מערכת זימון תורים</PageTitle>
+
+<!-- HERO -->
+<section class="hero">
+    <div class="hero-content">
+        <div class="hero-badge">✦ מערכת תורים דיגיטלית</div>
+        <h1 class="hero-title">
+            @_greeting, @(Auth.IsLoggedIn ? Auth.CurrentUser!.FullName.Split(' ')[0] : "ברוך הבא")<br>
+            <span class="text-accent">קובעים תור בלי להמתין</span>
+        </h1>
+        <p class="hero-subtitle">
+            מערכת MediBook מאפשרת לך למצוא רופאים מומחים, לראות שעות פנויות
+            ולקבוע תור תוך פחות מ-60 שניות.
+        </p>
+        <div class="hero-actions">
+            <a href="/book" class="btn btn-primary btn-lg">📅 קבע תור עכשיו</a>
+            @if (!Auth.IsLoggedIn)
+            {
+                <a href="/login" class="btn btn-ghost btn-lg">התחברות למערכת</a>
+            }
+            else
+            {
+                <a href="/my-appointments" class="btn btn-ghost btn-lg">התורים שלי ←</a>
+            }
+        </div>
+    </div>
+</section>
+
+<!-- STATS -->
+<section class="stats-bar">
+    <div class="stat-item">
+        <div class="stat-num">1,247</div>
+        <div class="stat-label">תורים נקבעו החודש</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-num">6</div>
+        <div class="stat-label">רופאים מומחים</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-num">4.9 ★</div>
+        <div class="stat-label">דירוג ממוצע</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-num">&lt; 60 שנ'</div>
+        <div class="stat-label">זמן קביעת תור</div>
+    </div>
+</section>
+
+<!-- SEARCH BAR -->
+<section style="background:white;padding:2.5rem 2rem;border-bottom:1px solid #e2e8f0;">
+    <div style="max-width:600px;margin:0 auto;">
+        <div style="position:relative;">
+            <span style="position:absolute;right:1rem;top:50%;transform:translateY(-50%);font-size:1.1rem;">🔍</span>
+            <input class="form-input" style="padding-right:2.75rem;font-size:1rem;"
+                   placeholder="חפש רופא לפי שם או התמחות..."
+                   @bind="_searchQuery" @bind:event="oninput" />
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_searchQuery) && _searchResults.Any())
+        {
+            <div style="background:white;border:1px solid #e2e8f0;border-radius:12px;margin-top:0.5rem;box-shadow:0 8px 32px rgba(0,0,0,0.1);overflow:hidden;">
+                @foreach (var doc in _searchResults)
+                {
+                    <a href="/doctor/@doc.Id" style="display:flex;align-items:center;gap:1rem;padding:0.85rem 1.25rem;text-decoration:none;color:inherit;border-bottom:1px solid #f1f5f9;transition:background 0.15s;"
+                       onmouseover="this.style.background='#f8faff'" onmouseout="this.style.background=''">
+                        <span style="font-size:1.5rem;">@doc.ImageEmoji</span>
+                        <div>
+                            <div style="font-weight:700;font-size:0.9rem;">@doc.Name</div>
+                            <div style="font-size:0.78rem;color:#64748b;">@doc.Specialty · @doc.Department</div>
+                        </div>
+                        <span style="margin-right:auto;color:#f59e0b;font-size:0.82rem;font-weight:700;">@doc.Rating ★</span>
+                    </a>
+                }
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_searchQuery) && !_searchResults.Any())
+        {
+            <div style="text-align:center;padding:1rem;color:#94a3b8;font-size:0.9rem;">לא נמצאו רופאים</div>
+        }
+    </div>
+</section>
+
+<!-- FEATURES -->
+<section class="features-section">
+    <h2 class="section-title">למה MediBook?</h2>
+    <p class="section-subtitle">הכל במקום אחד, פשוט ומהיר</p>
+
+    <div class="features-grid">
+        <div class="feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3>מהיר ופשוט</h3>
+            <p>קבע תור בפחות מדקה, ללא שיחות טלפון ממושכות</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🔒</div>
+            <h3>מאובטח לחלוטין</h3>
+            <p>סיסמאות מוצפנות עם BCrypt, הרשאות לפי תפקיד</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">📊</div>
+            <h3>היסטוריה מלאה</h3>
+            <p>כל הביקורים שלך מסודרים ונגישים בכל עת</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🩺</div>
+            <h3>מגוון מומחים</h3>
+            <p>קרדיולוגים, ילדים, אורתופדים, עיניים ועוד</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🔔</div>
+            <h3>ניהול חכם</h3>
+            <p>בטל ועדכן תורים בלחיצת כפתור</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">📱</div>
+            <h3>נגיש מכל מכשיר</h3>
+            <p>נייד, טאבלט או מחשב – עובד בכל מקום</p>
+        </div>
+    </div>
+</section>
+
+@code {
+    private string _greeting = "שלום";
+
+    [Inject] private AppointmentService ApptService { get; set; } = default!;
+    private List<MediBook.Models.Doctor> _allDoctors = new();
+    private string _searchQuery = "";
+
+    private IEnumerable<MediBook.Models.Doctor> _searchResults =>
+        string.IsNullOrWhiteSpace(_searchQuery)
+            ? Enumerable.Empty<MediBook.Models.Doctor>()
+            : _allDoctors.Where(d =>
+                d.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                d.Specialty.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                d.Department.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _allDoctors = await ApptService.GetDoctorsAsync();
+    }
+
+    protected override void OnInitialized()
+    {
+        var hour = DateTime.Now.Hour;
+        _greeting = hour switch
+        {
+            >= 5 and < 12  => "בוקר טוב",
+            >= 12 and < 17 => "צהריים טובים",
+            >= 17 and < 21 => "ערב טוב",
+            _              => "לילה טוב"
+        };
+    }
+}

@@ -1,0 +1,341 @@
+@page "/book"
+@inject AuthService Auth
+@inject AppointmentService ApptService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>קביעת תור – MediBook</PageTitle>
+
+<div class="page-wrapper">
+    <div class="page-header">
+        <h2>📅 קביעת תור חדש</h2>
+        <p>בחר רופא, תאריך ושעה מועדפים</p>
+    </div>
+
+    <!-- STEP INDICATOR -->
+    <div class="steps-bar">
+        <div class="step @(_step >= 1 ? "step-active" : "") @(_step > 1 ? "step-done" : "")">
+            <div class="step-num">@(_step > 1 ? "✓" : "1")</div>
+            <div class="step-label">בחר רופא</div>
+        </div>
+        <div class="step-line"></div>
+        <div class="step @(_step >= 2 ? "step-active" : "") @(_step > 2 ? "step-done" : "")">
+            <div class="step-num">@(_step > 2 ? "✓" : "2")</div>
+            <div class="step-label">תאריך ושעה</div>
+        </div>
+        <div class="step-line"></div>
+        <div class="step @(_step >= 3 ? "step-active" : "") @(_step > 3 ? "step-done" : "")">
+            <div class="step-num">@(_step > 3 ? "✓" : "3")</div>
+            <div class="step-label">פרטים</div>
+        </div>
+        <div class="step-line"></div>
+        <div class="step @(_step == 4 ? "step-active step-done" : "")">
+            <div class="step-num">✓</div>
+            <div class="step-label">אישור</div>
+        </div>
+    </div>
+
+    <!-- ERROR MESSAGE -->
+    @if (!string.IsNullOrEmpty(_errorMsg))
+    {
+        <div class="alert alert-error">@_errorMsg</div>
+    }
+
+    <!-- ══ STEP 1: SELECT DOCTOR ══ -->
+    @if (_step == 1)
+    {
+        <div class="card">
+            <div class="card-title">סנן לפי מחלקה</div>
+            <select class="form-select mb-4" @bind="_filterDept" @bind:after="FilterDoctors">
+                <option value="">כל המחלקות</option>
+                @foreach (var dept in _departments)
+                {
+                    <option>@dept</option>
+                }
+            </select>
+
+            <div class="card-title">בחר רופא</div>
+            <div class="doctor-grid">
+                @foreach (var doc in _filteredDoctors)
+                {
+                    <div class="doctor-card @(_selectedDoctor?.Id == doc.Id ? "selected" : "")"
+                         @onclick="() => SelectDoctor(doc)">
+                        <div class="doctor-avatar">@(doc.ImageEmoji == "F" ? "👩" : "👨")</div>
+                        <div class="doctor-name">@doc.Name</div>
+                        <div class="doctor-spec">@doc.Specialty</div>
+                        <div class="doctor-rating">@doc.Rating ★</div>
+                        <a href="/doctor/@doc.Id" @onclick:stopPropagation
+                           style="font-size:0.72rem;color:#3b82f6;font-weight:600;margin-top:0.3rem;display:block;">
+                            פרופיל ←
+                        </a>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button class="btn btn-primary" @onclick="GoToStep2">הבא →</button>
+        </div>
+    }
+
+    <!-- ══ STEP 2: DATE & TIME ══ -->
+    @if (_step == 2)
+    {
+        <div class="card">
+            <div class="card-title">בחר תאריך</div>
+            <input class="form-input" type="date"
+                   min="@DateTime.Today.ToString("yyyy-MM-dd")"
+                   max="@DateTime.Today.AddYears(5).ToString("yyyy-MM-dd")"
+                   @bind="_selectedDate"
+                   @bind:after="LoadSlots" />
+
+            @if (_availableSlots.Count > 0)
+            {
+                <div class="card-title mt-4">בחר שעה פנויה</div>
+                <div class="time-grid">
+                    @foreach (var slot in AppointmentService.AllTimeSlots)
+                    {
+                        bool available = _availableSlots.Contains(slot);
+                        bool selected = _selectedTime == slot;
+                        <button class="time-slot @(!available ? "slot-taken" : "") @(selected ? "slot-selected" : "")"
+                                disabled="@(!available)"
+                                @onclick="() => SelectTime(slot)">
+                            @slot
+                        </button>
+                    }
+                </div>
+            }
+            else if (_dateSelected)
+            {
+                <div class="empty-state">אין שעות פנויות ביום זה, בחר תאריך אחר</div>
+            }
+        </div>
+
+        <div class="form-actions">
+            <button class="btn btn-ghost" @onclick="() => _step = 1">← חזור</button>
+            <button class="btn btn-primary" @onclick="GoToStep3">הבא →</button>
+        </div>
+    }
+
+    <!-- ══ STEP 3: PATIENT DETAILS ══ -->
+    @if (_step == 3)
+    {
+        <div class="card">
+            <!-- Summary -->
+            <div class="booking-summary">
+                <div class="summary-row"><span>רופא:</span><strong>@_selectedDoctor?.Name</strong></div>
+                <div class="summary-row"><span>תאריך:</span><strong>@_selectedDate.ToString("dd/MM/yyyy")</strong></div>
+                <div class="summary-row"><span>שעה:</span><strong>@_selectedTime</strong></div>
+            </div>
+
+            <div class="card-title mt-4">פרטי המטופל</div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">תעודת זהות</label>
+                    <input class="form-input" @bind="_patientId" placeholder="000000000" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">קופת חולים</label>
+                    <select class="form-select" @bind="_patientHmo">
+                        <option>מכבי</option>
+                        <option>כללית</option>
+                        <option>מאוחדת</option>
+                        <option>לאומית</option>
+                        <option>פרטי</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">סיבת הביקור (אופציונלי)</label>
+                <textarea class="form-input" rows="3" @bind="_reason"
+                          placeholder="תאר בקצרה את הבעיה..."></textarea>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button class="btn btn-ghost" @onclick="() => _step = 2">← חזור</button>
+            <button class="btn btn-success" @onclick="ConfirmBooking" disabled="@_loading">
+                @if (_loading) { <span>שומר...</span> } else { <span>✓ אשר תור</span> }
+            </button>
+        </div>
+    }
+
+    <!-- ══ STEP 4: SUCCESS ══ -->
+    @if (_step == 4)
+    {
+        <div class="card success-card">
+            <div class="success-icon">✓</div>
+            <h3 class="success-title">התור נקבע בהצלחה!</h3>
+            <p class="success-sub">פרטי התור שמורים במערכת</p>
+
+            <div class="confirm-details">
+                <div class="confirm-row">
+                    <span class="confirm-key">רופא</span>
+                    <span class="confirm-val">@_selectedDoctor?.Name</span>
+                </div>
+                <div class="confirm-row">
+                    <span class="confirm-key">תאריך</span>
+                    <span class="confirm-val">@_selectedDate.ToString("dd/MM/yyyy")</span>
+                </div>
+                <div class="confirm-row">
+                    <span class="confirm-key">שעה</span>
+                    <span class="confirm-val">@_selectedTime</span>
+                </div>
+                <div class="confirm-row">
+                    <span class="confirm-key">התמחות</span>
+                    <span class="confirm-val">@_selectedDoctor?.Specialty</span>
+                </div>
+            </div>
+
+            <div class="success-actions">
+                <a href="/my-appointments" class="btn btn-ghost">📋 התורים שלי</a>
+                <button class="btn btn-ghost" @onclick="PrintConfirmation">🖨️ הדפס אישור</button>
+                <button class="btn btn-primary" @onclick="ResetBooking">+ תור נוסף</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private int _step = 1;
+    private string _errorMsg = "";
+    private bool _loading = false;
+    private bool _dateSelected = false;
+
+    // Step 1
+    private List<Doctor> _doctors = new();
+    private List<Doctor> _filteredDoctors = new();
+    private List<string> _departments = new();
+    private string _filterDept = "";
+    private Doctor? _selectedDoctor;
+
+    // Step 2
+    private DateTime _selectedDate = DateTime.Today;
+    private List<string> _availableSlots = new();
+    private string _selectedTime = "";
+
+    // Step 3
+    private string _patientId = "";
+    private string _patientHmo = "מכבי";
+    private string _reason = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _doctors = await ApptService.GetDoctorsAsync();
+        _filteredDoctors = _doctors;
+        _departments = await ApptService.GetDepartmentsAsync();
+    }
+
+    private void FilterDoctors()
+    {
+        _filteredDoctors = string.IsNullOrEmpty(_filterDept)
+            ? _doctors
+            : _doctors.Where(d => d.Department == _filterDept).ToList();
+    }
+
+    private void SelectDoctor(Doctor doc) => _selectedDoctor = doc;
+
+    private void GoToStep2()
+    {
+        if (_selectedDoctor == null) { _errorMsg = "יש לבחור רופא תחילה"; return; }
+        if (!Auth.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
+        _errorMsg = "";
+        _step = 2;
+    }
+
+    private async Task LoadSlots()
+    {
+        _dateSelected = true;
+        _selectedTime = "";
+        _errorMsg = "";
+
+        if (_selectedDate < DateTime.Today)
+        { _errorMsg = "לא ניתן לקבוע תור לתאריך שעבר"; _availableSlots = new(); return; }
+        if (_selectedDate > DateTime.Today.AddYears(5))
+        { _errorMsg = "לא ניתן לקבוע תור ליותר מ-5 שנים קדימה"; _availableSlots = new(); return; }
+        if (_selectedDate.DayOfWeek == DayOfWeek.Saturday || _selectedDate.DayOfWeek == DayOfWeek.Friday)
+        { _errorMsg = "המרפאה סגורה בשישי ושבת"; _availableSlots = new(); return; }
+
+        _availableSlots = await ApptService.GetAvailableSlotsAsync(_selectedDoctor!.Id, _selectedDate);
+    }
+
+    private void SelectTime(string time) => _selectedTime = time;
+
+    private void GoToStep3()
+    {
+        if (_selectedDate == default || _selectedDate < DateTime.Today)
+        { _errorMsg = "לא ניתן לקבוע תור לתאריך שעבר"; return; }
+        if (_selectedDate > DateTime.Today.AddYears(5))
+        { _errorMsg = "לא ניתן לקבוע תור ליותר מ-5 שנים קדימה"; return; }
+        if (_selectedDate.DayOfWeek == DayOfWeek.Saturday || _selectedDate.DayOfWeek == DayOfWeek.Friday)
+        { _errorMsg = "לא ניתן לקבוע תור בשישי או שבת"; return; }
+        if (string.IsNullOrEmpty(_selectedTime)) { _errorMsg = "יש לבחור שעה"; return; }
+        _errorMsg = "";
+        _step = 3;
+    }
+
+    // ולידציה תעודת זהות ישראלית (אלגוריתם ספרת ביקורת)
+    private bool ValidateIsraeliId(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return true; // אופציונלי
+        id = id.PadLeft(9, '0');
+        if (id.Length != 9 || !id.All(char.IsDigit)) return false;
+        int sum = 0;
+        for (int i = 0; i < 9; i++)
+        {
+            int digit = int.Parse(id[i].ToString()) * ((i % 2) + 1);
+            sum += digit > 9 ? digit - 9 : digit;
+        }
+        return sum % 10 == 0;
+    }
+
+    private async Task ConfirmBooking()
+    {
+        _loading = true;
+        _errorMsg = "";
+
+        if (!string.IsNullOrEmpty(_patientId) && !ValidateIsraeliId(_patientId))
+        {
+            _errorMsg = "תעודת זהות לא תקינה";
+            _loading = false;
+            return;
+        }
+
+        var (success, msg) = await ApptService.BookAsync(
+            Auth.CurrentUser!.Id,
+            _selectedDoctor!.Id,
+            _selectedDate,
+            _selectedTime,
+            _reason,
+            _patientId
+        );
+
+        _loading = false;
+
+        if (success) _step = 4;
+        else _errorMsg = msg;
+    }
+
+    private async Task PrintConfirmation()
+    {
+        await JS.InvokeVoidAsync("printAppointment",
+            _selectedDoctor?.Name,
+            _selectedDoctor?.Specialty,
+            _selectedDate.ToString("dd/MM/yyyy"),
+            _selectedTime,
+            Auth.CurrentUser?.FullName,
+            _patientId
+        );
+    }
+
+    private void ResetBooking()
+    {
+        _step = 1;
+        _selectedDoctor = null;
+        _selectedDate = DateTime.Today;
+        _selectedTime = "";
+        _reason = "";
+        _patientId = "";
+        _errorMsg = "";
+    }
+}

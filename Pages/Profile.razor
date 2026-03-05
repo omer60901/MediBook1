@@ -1,0 +1,222 @@
+@page "/profile"
+@inject AuthService Auth
+@inject NavigationManager Nav
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<MediBook.Data.AppDbContext> DbFactory
+
+<PageTitle>הפרופיל שלי – MediBook</PageTitle>
+
+@if (!Auth.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
+
+<div class="page-wrapper">
+    <div class="page-header">
+        <h2>👤 הפרופיל שלי</h2>
+        <p>עדכן את הפרטים האישיים שלך</p>
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem;">
+
+        <!-- LEFT: PROFILE DETAILS -->
+        <div>
+            <div class="card">
+                <!-- AVATAR -->
+                <div style="text-align:center; margin-bottom:1.5rem;">
+                    <div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#10b981);display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:900;color:white;margin:0 auto 0.75rem;">
+                        @Auth.CurrentUser!.FullName.Substring(0,1)
+                    </div>
+                    <div style="font-weight:800;font-size:1.1rem;">@Auth.CurrentUser.FullName</div>
+                    <div>
+                        <span class="role-badge role-@Auth.CurrentUser.Role.ToLower()">@Auth.CurrentUser.Role</span>
+                    </div>
+                </div>
+
+                <div class="card-title">פרטים אישיים</div>
+
+                @if (!string.IsNullOrEmpty(_msg))
+                {
+                    <div class="alert @(_isError ? "alert-error" : "alert-success") mb-4">@_msg</div>
+                }
+
+                <div class="form-group">
+                    <label class="form-label">שם מלא</label>
+                    <input class="form-input" @bind="_name" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">טלפון</label>
+                    <input class="form-input" type="tel" @bind="_phone" placeholder="050-0000000" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">קופת חולים</label>
+                    <select class="form-select" @bind="_hmo">
+                        <option>מכבי</option>
+                        <option>כללית</option>
+                        <option>מאוחדת</option>
+                        <option>לאומית</option>
+                        <option>פרטי</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">אימייל</label>
+                    <input class="form-input" value="@Auth.CurrentUser.Email" disabled style="opacity:0.6;" />
+                    <small style="color:#94a3b8;font-size:0.75rem;">לא ניתן לשנות אימייל</small>
+                </div>
+                <button class="btn btn-primary btn-full" @onclick="SaveProfile" disabled="@_loading">
+                    @(_loading ? "שומר..." : "💾 שמור שינויים")
+                </button>
+            </div>
+
+            <!-- CHANGE PASSWORD -->
+            <div class="card" style="margin-top:1.25rem;">
+                <div class="card-title">שינוי סיסמה</div>
+                @if (!string.IsNullOrEmpty(_passMsg))
+                {
+                    <div class="alert @(_passError ? "alert-error" : "alert-success") mb-4">@_passMsg</div>
+                }
+                <div class="form-group">
+                    <label class="form-label">סיסמה נוכחית</label>
+                    <input class="form-input" type="password" @bind="_oldPass" placeholder="••••••••" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">סיסמה חדשה</label>
+                    <input class="form-input" type="password" @bind="_newPass" placeholder="לפחות 6 תווים" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">אימות סיסמה חדשה</label>
+                    <input class="form-input" type="password" @bind="_confirmPass" placeholder="••••••••" />
+                </div>
+                <button class="btn btn-ghost btn-full" @onclick="ChangePassword">🔒 שנה סיסמה</button>
+            </div>
+        </div>
+
+        <!-- RIGHT: STATS -->
+        <div>
+            <div class="card">
+                <div class="card-title">סטטיסטיקות</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem;">
+                    <div class="admin-stat-card">
+                        <div class="admin-stat-label">סך תורים</div>
+                        <div class="admin-stat-num">@_totalAppts</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <div class="admin-stat-label">תורים קרובים</div>
+                        <div class="admin-stat-num" style="color:#10b981;">@_upcomingAppts</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <div class="admin-stat-label">ביטולים</div>
+                        <div class="admin-stat-num" style="color:#ef4444;">@_cancelledAppts</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <div class="admin-stat-label">דירוגים שנתתי</div>
+                        <div class="admin-stat-num" style="color:#f59e0b;">@_reviewsGiven</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RECENT APPOINTMENTS -->
+            <div class="card" style="margin-top:1.25rem;">
+                <div class="card-title">תורים אחרונים</div>
+                @if (_recentAppts.Count == 0)
+                {
+                    <div class="empty-state" style="padding:2rem;">
+                        <div class="empty-icon">📅</div>
+                        <p>אין תורים עדיין</p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var appt in _recentAppts)
+                    {
+                        <div style="display:flex;justify-content:space-between;align-items:center;padding:0.75rem 0;border-bottom:1px solid #f1f5f9;">
+                            <div>
+                                <div style="font-weight:700;font-size:0.9rem;">@appt.Doctor?.Name</div>
+                                <div style="font-size:0.78rem;color:#64748b;">@appt.Date.ToString("dd/MM/yyyy") | @appt.Time</div>
+                            </div>
+                            <span class="status-badge status-@appt.Status.ToString().ToLower()">
+                                @(appt.Status == AppointmentStatus.Confirmed ? "✓" :
+                                  appt.Status == AppointmentStatus.Cancelled ? "✗" : "⏳")
+                            </span>
+                        </div>
+                    }
+                    <a href="/my-appointments" style="display:block;text-align:center;margin-top:1rem;font-size:0.85rem;color:#3b82f6;font-weight:600;">
+                        ראה הכל ←
+                    </a>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string _name = "", _phone = "", _hmo = "";
+    private string _oldPass = "", _newPass = "", _confirmPass = "";
+    private string _msg = "", _passMsg = "";
+    private bool _isError, _passError, _loading;
+
+    private int _totalAppts, _upcomingAppts, _cancelledAppts, _reviewsGiven;
+    private List<Appointment> _recentAppts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var u = Auth.CurrentUser!;
+        _name = u.FullName;
+        _phone = u.Phone;
+        _hmo = u.HMO;
+
+        using var db = DbFactory.CreateDbContext();
+        var appts = await db.Appointments
+            .Include(a => a.Doctor)
+            .Where(a => a.UserId == u.Id)
+            .OrderByDescending(a => a.Date)
+            .ToListAsync();
+
+        _totalAppts = appts.Count;
+        _upcomingAppts = appts.Count(a => a.Date >= DateTime.Today && a.Status == AppointmentStatus.Confirmed);
+        _cancelledAppts = appts.Count(a => a.Status == AppointmentStatus.Cancelled);
+        _recentAppts = appts.Take(4).ToList();
+
+        _reviewsGiven = await db.Reviews.CountAsync(r => r.UserId == u.Id);
+    }
+
+    private async Task SaveProfile()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) { _msg = "שם לא יכול להיות ריק"; _isError = true; return; }
+        _loading = true;
+        using var db = DbFactory.CreateDbContext();
+        var user = await db.Users.FindAsync(Auth.CurrentUser!.Id);
+        if (user != null)
+        {
+            user.FullName = _name;
+            user.Phone = _phone;
+            user.HMO = _hmo;
+            await db.SaveChangesAsync();
+            Auth.CurrentUser.FullName = _name;
+            Auth.CurrentUser.Phone = _phone;
+            Auth.CurrentUser.HMO = _hmo;
+        }
+        _msg = "✓ הפרטים עודכנו בהצלחה";
+        _isError = false;
+        _loading = false;
+    }
+
+    private async Task ChangePassword()
+    {
+        _passMsg = "";
+        if (string.IsNullOrWhiteSpace(_oldPass) || string.IsNullOrWhiteSpace(_newPass))
+        { _passMsg = "מלא את כל שדות הסיסמה"; _passError = true; return; }
+        if (_newPass != _confirmPass)
+        { _passMsg = "הסיסמאות החדשות לא תואמות"; _passError = true; return; }
+        if (_newPass.Length < 6)
+        { _passMsg = "הסיסמה חייבת להכיל לפחות 6 תווים"; _passError = true; return; }
+
+        using var db = DbFactory.CreateDbContext();
+        var user = await db.Users.FindAsync(Auth.CurrentUser!.Id);
+        if (user == null || !BCrypt.Net.BCrypt.Verify(_oldPass, user.PasswordHash))
+        { _passMsg = "הסיסמה הנוכחית שגויה"; _passError = true; return; }
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(_newPass);
+        await db.SaveChangesAsync();
+        _passMsg = "✓ הסיסמה שונתה בהצלחה";
+        _passError = false;
+        _oldPass = _newPass = _confirmPass = "";
+    }
+}

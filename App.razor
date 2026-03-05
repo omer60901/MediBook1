@@ -1,0 +1,16 @@
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(Shared.MainLayout)" />
+        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>דף לא נמצא</PageTitle>
+        <LayoutView Layout="@typeof(Shared.MainLayout)">
+            <div style="text-align:center; padding:4rem 2rem;">
+                <h2>404 – הדף לא נמצא</h2>
+                <p style="margin:1rem 0; color:#64748b;">הדף שחיפשת אינו קיים.</p>
+                <a href="/" style="color:#3b82f6; font-weight:700;">חזור לדף הבית</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

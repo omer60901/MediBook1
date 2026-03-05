@@ -1,0 +1,275 @@
+@page "/doctor"
+@inject AuthService Auth
+@inject AppointmentService ApptService
+@inject NavigationManager Nav
+
+<PageTitle>לוח רופא – MediBook</PageTitle>
+
+@if (!Auth.IsLoggedIn || Auth.CurrentUser!.Role != "Doctor")
+{
+    Nav.NavigateTo("/");
+    return;
+}
+
+<div class="page-wrapper">
+    <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;">
+        <div>
+            <h2>🩺 שלום, @Auth.CurrentUser!.FullName</h2>
+            <p>סקירת התורים שלך</p>
+        </div>
+        <a href="/doctor/calendar" class="btn btn-primary">📅 לוח שנה שבועי</a>
+    </div>
+
+    <!-- STATS -->
+    <div class="admin-stats" style="grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); margin-bottom:2rem;">
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">תורים היום</div>
+            <div class="admin-stat-num" style="color:#3b82f6">@_todayAppts.Count</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">השבוע</div>
+            <div class="admin-stat-num" style="color:#10b981">@_weekAppts.Count</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">סה"כ תורים</div>
+            <div class="admin-stat-num" style="color:#6366f1">@_allAppts.Count</div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="admin-stat-label">ביטולים</div>
+            <div class="admin-stat-num" style="color:#ef4444">@_allAppts.Count(a => a.Status == AppointmentStatus.Cancelled)</div>
+        </div>
+    </div>
+
+    <!-- FILTER TABS -->
+    <div class="filter-tabs">
+        <button class="filter-tab @(_filter == "today" ? "active" : "")" @onclick='() => SetFilter("today")'>
+            היום (@_todayAppts.Count)
+        </button>
+        <button class="filter-tab @(_filter == "week" ? "active" : "")" @onclick='() => SetFilter("week")'>
+            השבוע (@_weekAppts.Count)
+        </button>
+        <button class="filter-tab @(_filter == "all" ? "active" : "")" @onclick='() => SetFilter("all")'>
+            הכל (@_allAppts.Count)
+        </button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-state">טוען תורים...</div>
+    }
+    else if (_filtered.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-icon">📅</div>
+            <h3>אין תורים להצגה</h3>
+            <p>אין תורים בתקופה זו</p>
+        </div>
+    }
+    else
+    {
+        <!-- TABLE VIEW -->
+        <div class="table-card">
+            <div class="table-toolbar">
+                <h3>רשימת תורים</h3>
+                <input class="search-input" placeholder="🔍 חיפוש לפי שם מטופל..."
+                       @bind="_search" @bind:event="oninput" />
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>שעה</th>
+                        <th>תאריך</th>
+                        <th>שם מטופל</th>
+                        <th>טלפון</th>
+                        <th>קופ"ח</th>
+                        <th>סיבת ביקור</th>
+                        <th>סטטוס</th>
+                        <th>פעולות</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var appt in SearchFiltered)
+                    {
+                        <tr class="@(appt.Date.Date == DateTime.Today ? "row-today" : "")">
+                            <td><strong style="color:#3b82f6; font-size:1rem;">@appt.Time</strong></td>
+                            <td>@appt.Date.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                <div style="font-weight:700;">@appt.User?.FullName</div>
+                                @if (!string.IsNullOrEmpty(appt.PatientIdNumber))
+                                {
+                                    <div style="font-size:0.78rem; color:#64748b;">ת.ז: @appt.PatientIdNumber</div>
+                                }
+                            </td>
+                            <td>@appt.User?.Phone</td>
+                            <td>@appt.User?.HMO</td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(appt.Reason))
+                                {
+                                    <span style="font-size:0.85rem;">@appt.Reason</span>
+                                }
+                                else
+                                {
+                                    <span style="color:#94a3b8; font-size:0.82rem;">לא צוין</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="status-badge status-@appt.Status.ToString().ToLower()">
+                                    @if (appt.Status == AppointmentStatus.Confirmed) { <span>✓ מאושר</span> }
+                                    else if (appt.Status == AppointmentStatus.Cancelled) { <span>✗ בוטל</span> }
+                                    else { <span>⏳ ממתין</span> }
+                                </span>
+                            </td>
+                            <td>
+                                @if (appt.Status != AppointmentStatus.Cancelled)
+                                {
+                                    <button class="btn btn-danger btn-xs" @onclick="() => AskCancel(appt.Id)">
+                                        ביטול
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- TODAY CARD VIEW (רק אם פילטר היום) -->
+        @if (_filter == "today" && _todayAppts.Any())
+        {
+            <div style="margin-top:2rem;">
+                <h3 style="font-weight:800; margin-bottom:1rem; font-size:1.1rem;">📋 תצוגת יום</h3>
+                <div class="appt-list">
+                    @foreach (var appt in _todayAppts.OrderBy(a => a.Time))
+                    {
+                        <div class="appt-card" style="border-right: 4px solid @(appt.Status == AppointmentStatus.Cancelled ? "#ef4444" : "#3b82f6")">
+                            <div class="appt-date-box">
+                                <div class="appt-day" style="font-size:1.2rem;">@appt.Time</div>
+                                <div class="appt-month">היום</div>
+                            </div>
+                            <div class="appt-info">
+                                <div class="appt-doctor">@appt.User?.FullName</div>
+                                <div class="appt-meta">
+                                    @appt.User?.HMO
+                                    @if (!string.IsNullOrEmpty(appt.Reason))
+                                    {
+                                        <span> | @appt.Reason</span>
+                                    }
+                                </div>
+                            </div>
+                            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.4rem;">
+                                <span class="status-badge status-@appt.Status.ToString().ToLower()">
+                                    @if (appt.Status == AppointmentStatus.Confirmed) { <span>✓ מאושר</span> }
+                                    else if (appt.Status == AppointmentStatus.Cancelled) { <span>✗ בוטל</span> }
+                                    else { <span>⏳ ממתין</span> }
+                                </span>
+                                @if (appt.Status != AppointmentStatus.Cancelled)
+                                {
+                                    <button class="btn btn-danger btn-xs" @onclick="() => AskCancel(appt.Id)">
+                                        ביטול
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<!-- CANCEL MODAL -->
+@if (_cancelTargetId > 0)
+{
+    <div class="modal-overlay" @onclick="CloseModal">
+        <div class="modal" @onclick:stopPropagation>
+            <h3>ביטול תור</h3>
+            <p>האם אתה בטוח שברצונך לבטל את התור? המטופל יקבל הודעה.</p>
+            @if (!string.IsNullOrEmpty(_cancelMsg))
+            {
+                <div class="alert alert-error">@_cancelMsg</div>
+            }
+            <div class="modal-actions">
+                <button class="btn btn-ghost" @onclick="CloseModal">חזור</button>
+                <button class="btn btn-danger" @onclick="ConfirmCancel">כן, בטל תור</button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .row-today { background: #eff6ff !important; }
+    .row-today:hover td { background: #dbeafe !important; }
+</style>
+
+@code {
+    private List<Appointment> _allAppts = new();
+    private List<Appointment> _todayAppts = new();
+    private List<Appointment> _weekAppts = new();
+    private List<Appointment> _filtered = new();
+    private string _filter = "today";
+    private string _search = "";
+    private bool _loading = true;
+    private int _cancelTargetId = 0;
+    private string _cancelMsg = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // מצא את הרופא לפי המשתמש המחובר
+        var doctorId = await ApptService.GetDoctorIdByUserIdAsync(Auth.CurrentUser!.Id);
+        if (doctorId == null) { Nav.NavigateTo("/"); return; }
+
+        _allAppts = await ApptService.GetDoctorAppointmentsAsync(doctorId.Value);
+
+        var today = DateTime.Today;
+        var weekEnd = today.AddDays(7);
+
+        _todayAppts = _allAppts
+            .Where(a => a.Date.Date == today && a.Status != AppointmentStatus.Cancelled)
+            .OrderBy(a => a.Time).ToList();
+
+        _weekAppts = _allAppts
+            .Where(a => a.Date.Date >= today && a.Date.Date <= weekEnd && a.Status != AppointmentStatus.Cancelled)
+            .OrderBy(a => a.Date).ThenBy(a => a.Time).ToList();
+
+        SetFilter("today");
+        _loading = false;
+    }
+
+    private void SetFilter(string f)
+    {
+        _filter = f;
+        _filtered = f switch
+        {
+            "today" => _todayAppts,
+            "week"  => _weekAppts,
+            _       => _allAppts.OrderByDescending(a => a.Date).ToList()
+        };
+    }
+
+    private void AskCancel(int id) { _cancelTargetId = id; _cancelMsg = ""; }
+    private void CloseModal() => _cancelTargetId = 0;
+
+    private async Task ConfirmCancel()
+    {
+        var doctorId = await ApptService.GetDoctorIdByUserIdAsync(Auth.CurrentUser!.Id);
+        var (ok, msg) = await ApptService.CancelAsync(_cancelTargetId, Auth.CurrentUser!.Id, isAdmin: true);
+        if (ok)
+        {
+            _cancelTargetId = 0;
+            // רענן נתונים
+            _allAppts = await ApptService.GetDoctorAppointmentsAsync(doctorId!.Value);
+            var today = DateTime.Today;
+            _todayAppts = _allAppts.Where(a => a.Date.Date == today && a.Status != AppointmentStatus.Cancelled).OrderBy(a => a.Time).ToList();
+            _weekAppts = _allAppts.Where(a => a.Date.Date >= today && a.Date.Date <= today.AddDays(7) && a.Status != AppointmentStatus.Cancelled).OrderBy(a => a.Date).ThenBy(a => a.Time).ToList();
+            SetFilter(_filter);
+        }
+        else { _cancelMsg = msg; }
+    }
+
+    private IEnumerable<Appointment> SearchFiltered =>
+        string.IsNullOrWhiteSpace(_search)
+            ? _filtered
+            : _filtered.Where(a =>
+                a.User?.FullName.Contains(_search, StringComparison.OrdinalIgnoreCase) == true ||
+                a.User?.Phone.Contains(_search) == true);
+}

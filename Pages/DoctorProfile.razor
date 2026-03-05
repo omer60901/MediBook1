@@ -1,0 +1,182 @@
+@page "/doctor/{DoctorId:int}"
+@inject AppointmentService ApptService
+@inject ReviewService ReviewService
+@inject NavigationManager Nav
+@inject AuthService Auth
+
+<PageTitle>פרופיל רופא – MediBook</PageTitle>
+
+@if (_doctor == null)
+{
+    <div class="loading-state">טוען פרופיל...</div>
+}
+else
+{
+    <div class="page-wrapper">
+
+        <!-- HERO CARD -->
+        <div class="card" style="background: linear-gradient(135deg,#1e3a8a,#2563eb); color:white; padding:2.5rem; margin-bottom:1.5rem;">
+            <div style="display:flex; gap:2rem; align-items:center; flex-wrap:wrap;">
+                <div style="width:90px;height:90px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:2.5rem;flex-shrink:0;">
+                    @_doctor.ImageEmoji
+                </div>
+                <div style="flex:1;">
+                    <h1 style="font-size:1.8rem;font-weight:900;margin-bottom:0.3rem;">@_doctor.Name</h1>
+                    <div style="font-size:1rem;opacity:0.85;margin-bottom:0.75rem;">@_doctor.Specialty · מחלקת @_doctor.Department</div>
+                    <div style="display:flex;gap:1rem;flex-wrap:wrap;">
+                        <span style="background:rgba(255,255,255,0.15);padding:0.3rem 0.85rem;border-radius:999px;font-size:0.85rem;font-weight:700;">
+                            ⭐ @_doctor.Rating דירוג ממוצע
+                        </span>
+                        <span style="background:rgba(255,255,255,0.15);padding:0.3rem 0.85rem;border-radius:999px;font-size:0.85rem;font-weight:700;">
+                            💬 @_reviews.Count ביקורות
+                        </span>
+                        <span style="background:rgba(255,255,255,0.15);padding:0.3rem 0.85rem;border-radius:999px;font-size:0.85rem;font-weight:700;">
+                            📅 @_totalAppts תורים
+                        </span>
+                    </div>
+                </div>
+                <a href="/book" class="btn btn-primary btn-lg" style="background:white;color:#1e40af;flex-shrink:0;">
+                    📅 קבע תור
+                </a>
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;">
+
+            <!-- LEFT: HOURS + AVAILABLE TODAY -->
+            <div>
+                <div class="card">
+                    <div class="card-title">🕐 שעות קבלה</div>
+                    <div style="display:flex;flex-direction:column;gap:0.5rem;">
+                        @foreach (var day in _workDays)
+                        {
+                            <div style="display:flex;justify-content:space-between;padding:0.5rem 0;border-bottom:1px solid #f1f5f9;font-size:0.9rem;">
+                                <span style="font-weight:600;">@day</span>
+                                <span style="color:#3b82f6;font-weight:700;">08:00 – 16:00</span>
+                            </div>
+                        }
+                        <div style="display:flex;justify-content:space-between;padding:0.5rem 0;font-size:0.9rem;">
+                            <span style="font-weight:600;">שישי – שבת</span>
+                            <span style="color:#ef4444;font-weight:700;">סגור</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AVAILABLE SLOTS TODAY -->
+                <div class="card" style="margin-top:1.25rem;">
+                    <div class="card-title">⚡ שעות פנויות היום</div>
+                    @if (_todaySlots.Count == 0)
+                    {
+                        <div class="empty-state" style="padding:1.5rem;">
+                            <p>אין שעות פנויות היום</p>
+                            <a href="/book" style="color:#3b82f6;font-size:0.85rem;font-weight:600;">בחר תאריך אחר ←</a>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="time-grid">
+                            @foreach (var slot in _todaySlots)
+                            {
+                                <a href="/book" class="time-slot" style="text-decoration:none;">@slot</a>
+                            }
+                        </div>
+                        <a href="/book" style="display:block;text-align:center;margin-top:1rem;font-size:0.85rem;color:#3b82f6;font-weight:600;">
+                            לכל השעות הפנויות ←
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <!-- RIGHT: REVIEWS -->
+            <div>
+                <div class="card">
+                    <div class="card-title">⭐ ביקורות מטופלים</div>
+
+                    <!-- RATING SUMMARY -->
+                    <div style="display:flex;align-items:center;gap:1.5rem;padding:1rem;background:#fafbff;border-radius:12px;margin-bottom:1.25rem;">
+                        <div style="text-align:center;">
+                            <div style="font-size:3rem;font-weight:900;color:#f59e0b;line-height:1;">@_doctor.Rating</div>
+                            <div style="font-size:0.78rem;color:#64748b;margin-top:0.2rem;">מתוך 5</div>
+                        </div>
+                        <div style="flex:1;">
+                            @for (int s = 5; s >= 1; s--)
+                            {
+                                int starCount = s;
+                                int count = _reviews.Count(r => r.Stars == starCount);
+                                double pct = _reviews.Count > 0 ? (count * 100.0 / _reviews.Count) : 0;
+                                <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.25rem;">
+                                    <span style="font-size:0.75rem;font-weight:700;width:10px;">@s</span>
+                                    <span style="font-size:0.75rem;">⭐</span>
+                                    <div style="flex:1;background:#e2e8f0;border-radius:999px;height:8px;">
+                                        <div style="background:#f59e0b;height:8px;border-radius:999px;width:@(pct.ToString("F0"))%;transition:width 0.5s;"></div>
+                                    </div>
+                                    <span style="font-size:0.75rem;color:#64748b;width:20px;">@count</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- REVIEW LIST -->
+                    @if (_reviews.Count == 0)
+                    {
+                        <div class="empty-state" style="padding:1.5rem;">
+                            <div class="empty-icon">💬</div>
+                            <p>אין ביקורות עדיין</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="display:flex;flex-direction:column;gap:0.85rem;max-height:400px;overflow-y:auto;">
+                            @foreach (var review in _reviews)
+                            {
+                                <div style="background:#f8faff;border-radius:12px;padding:1rem;border:1px solid #e2e8f0;">
+                                    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:0.5rem;">
+                                        <div style="font-weight:700;font-size:0.88rem;">@review.User?.FullName</div>
+                                        <div style="color:#f59e0b;font-size:0.85rem;">
+                                            @(new string('⭐', review.Stars))
+                                        </div>
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(review.Comment))
+                                    {
+                                        <p style="font-size:0.85rem;color:#475569;line-height:1.6;margin:0;">@review.Comment</p>
+                                    }
+                                    <div style="font-size:0.72rem;color:#94a3b8;margin-top:0.4rem;">
+                                        @review.CreatedAt.ToString("dd/MM/yyyy")
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int DoctorId { get; set; }
+
+    private Doctor? _doctor;
+    private List<Review> _reviews = new();
+    private List<string> _todaySlots = new();
+    private int _totalAppts = 0;
+
+    private readonly List<string> _workDays = new() { "ראשון", "שני", "שלישי", "רביעי", "חמישי" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var doctors = await ApptService.GetDoctorsAsync();
+        _doctor = doctors.FirstOrDefault(d => d.Id == DoctorId);
+        if (_doctor == null) { Nav.NavigateTo("/"); return; }
+
+        _reviews = await ReviewService.GetDoctorReviewsAsync(DoctorId);
+
+        // שעות פנויות היום
+        if (DateTime.Today.DayOfWeek != DayOfWeek.Friday && DateTime.Today.DayOfWeek != DayOfWeek.Saturday)
+            _todaySlots = await ApptService.GetAvailableSlotsAsync(DoctorId, DateTime.Today);
+
+        // ספירת תורים כלליים
+        var allAppts = await ApptService.GetDoctorAppointmentsAsync(DoctorId);
+        _totalAppts = allAppts.Count(a => a.Status != AppointmentStatus.Cancelled);
+    }
+}

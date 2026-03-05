@@ -1,0 +1,165 @@
+@page "/login"
+@inject AuthService Auth
+@inject NavigationManager Nav
+
+<PageTitle>התחברות – MediBook</PageTitle>
+
+@if (Auth.IsLoggedIn)
+{
+    Nav.NavigateTo("/");
+    return;
+}
+
+<div class="auth-wrapper">
+    <div class="auth-card">
+
+        <div class="auth-logo">
+            <span class="brand-text">Medi<span class="brand-accent">Book</span></span>
+            <p>ברוך הבא! התחבר לחשבונך</p>
+        </div>
+
+        <!-- TAB SWITCHER -->
+        <div class="tab-switcher">
+            <button class="tab-btn @(_tab == "login" ? "active" : "")"
+                    @onclick='() => SwitchTab("login")'>התחברות</button>
+            <button class="tab-btn @(_tab == "register" ? "active" : "")"
+                    @onclick='() => SwitchTab("register")'>הרשמה</button>
+        </div>
+
+        <!-- ERROR / SUCCESS MESSAGE -->
+        @if (!string.IsNullOrEmpty(_message))
+        {
+            <div class="alert @(_isError ? "alert-error" : "alert-success")">
+                @_message
+            </div>
+        }
+
+        <!-- ── LOGIN FORM ── -->
+        @if (_tab == "login")
+        {
+            <div class="form-group">
+                <label class="form-label">אימייל</label>
+                <input class="form-input" type="email" @bind="_loginEmail" placeholder="name@example.com" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">סיסמה</label>
+                <input class="form-input" type="password" @bind="_loginPass" placeholder="••••••••"
+                       @onkeydown="HandleLoginKey" />
+            </div>
+            <div class="hint-box">
+                💡 לניסיון: admin@medibook.com / Admin123! (אדמין) |
+                user@test.com / User123!
+            </div>
+            <button class="btn btn-primary btn-full" @onclick="DoLogin" disabled="@_loading">
+                @if (_loading) { <span>מתחבר...</span> } else { <span>התחבר →</span> }
+            </button>
+        }
+
+        <!-- ── REGISTER FORM ── -->
+        @if (_tab == "register")
+        {
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">שם מלא</label>
+                    <input class="form-input" @bind="_regName" placeholder="ישראל ישראלי" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">טלפון</label>
+                    <input class="form-input" type="tel" @bind="_regPhone" placeholder="050-0000000" />
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">אימייל</label>
+                <input class="form-input" type="email" @bind="_regEmail" placeholder="name@example.com" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">קופת חולים</label>
+                <select class="form-select" @bind="_regHmo">
+                    <option>מכבי</option>
+                    <option>כללית</option>
+                    <option>מאוחדת</option>
+                    <option>לאומית</option>
+                    <option>פרטי</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">סיסמה (לפחות 6 תווים)</label>
+                <input class="form-input" type="password" @bind="_regPass" placeholder="••••••••" />
+            </div>
+            <button class="btn btn-success btn-full" @onclick="DoRegister" disabled="@_loading">
+                @if (_loading) { <span>יוצר חשבון...</span> } else { <span>✓ צור חשבון</span> }
+            </button>
+        }
+
+    </div>
+</div>
+
+@code {
+    private string _tab = "login";
+    private string _message = "";
+    private bool _isError = false;
+    private bool _loading = false;
+
+    // Login fields
+    private string _loginEmail = "";
+    private string _loginPass = "";
+
+    // Register fields
+    private string _regName = "";
+    private string _regEmail = "";
+    private string _regPhone = "";
+    private string _regHmo = "מכבי";
+    private string _regPass = "";
+
+    private void SwitchTab(string tab)
+    {
+        _tab = tab;
+        _message = "";
+    }
+
+    private async Task HandleLoginKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await DoLogin();
+    }
+
+    private async Task DoLogin()
+    {
+        _loading = true;
+        _message = "";
+        var (success, msg) = await Auth.LoginAsync(_loginEmail, _loginPass);
+        _message = msg;
+        _isError = !success;
+        _loading = false;
+
+        if (success)
+        {
+            await Task.Delay(800);
+            Nav.NavigateTo(Auth.IsAdmin ? "/admin" : "/");
+        }
+    }
+
+    private async Task DoRegister()
+    {
+        _loading = true;
+        _message = "";
+
+        if (string.IsNullOrWhiteSpace(_regName) || string.IsNullOrWhiteSpace(_regEmail) || string.IsNullOrWhiteSpace(_regPass))
+        {
+            _message = "יש למלא את כל השדות";
+            _isError = true;
+            _loading = false;
+            return;
+        }
+
+        var (success, msg) = await Auth.RegisterAsync(_regName, _regEmail, _regPass, _regPhone, _regHmo);
+        _message = msg;
+        _isError = !success;
+        _loading = false;
+
+        if (success)
+        {
+            await Task.Delay(800);
+            Nav.NavigateTo("/");
+        }
+    }
+}
